@@ -1,0 +1,53 @@
+# Overrides on top of auto-detection. The repo path comes from --repo; Node 16.14.2 comes from .nvmrc.
+baseBranch: master
+branchPrefix: agent
+guidanceFiles:
+  - AGENTS.md
+  - docs/agent-guidance/validation.md
+# The root workspaces install covers grading, author, common and rubrics.
+installCommand: yarn install --frozen-lockfile
+
+highRisk:
+  - pattern: "^packages/grading/src/services/permissions/"
+    reason: grading permissions
+  - pattern: "^packages/common/"
+    reason: shared common code (all consumers affected)
+  - pattern: "(^|/)(package\\.json|yarn\\.lock)$|^patches/|^scripts/(webpack|jest)/|^tsconfig.*\\.json$|^sonar-project\\.properties$|^\\.github/"
+    reason: build, dependency or CI configuration
+  - pattern: "apiService\\.ts$|/services/api/"
+    reason: API contract
+
+mediumRisk:
+  - pattern: "/(sagas?|reducers?)(/|\\.|$)"
+    reason: state transitions and side effects
+  - pattern: "grade|mark|score|feedback|rubric|committee|candidate"
+    reason: marking, feedback or candidate domain
+  - pattern: "^packages/(author|rubrics)/.*(valid|sav|stor)"
+    reason: authoring validation or saving
+  - pattern: "/i18n/"
+    reason: captions
+
+# Absolute file paths are substituted for {files}. Lint calls eslint directly because the
+# workspace `eslint`/`lint` scripts run with --fix and would rewrite files.
+checks:
+  - name: jest-grading
+    whenChanged: "^packages/grading/.*\\.(ts|tsx|js)$"
+    command: yarn workspace grading run test --findRelatedTests {files}
+  - name: jest-author
+    whenChanged: "^packages/author/.*\\.(ts|tsx|js)$"
+    command: yarn workspace author run test --findRelatedTests {files}
+  - name: jest-rubrics
+    whenChanged: "^packages/rubrics/.*\\.(ts|tsx|js)$"
+    command: yarn workspace rubrics run test --findRelatedTests {files}
+  - name: jest-all-consumers
+    whenChanged: "^packages/common/"
+    command: yarn test:all && yarn test:rubrics
+  - name: eslint
+    whenChanged: "^packages/.*\\.(ts|tsx|js|jsx)$"
+    command: npx eslint --parser-options=project:./tsconfig.json {files}
+  - name: stylelint
+    whenChanged: "\\.scss$"
+    command: npx stylelint {files}
+  - name: tsc
+    whenChanged: "^packages/.*\\.(ts|tsx)$"
+    command: npx tsc --noEmit -p tsconfig.json
