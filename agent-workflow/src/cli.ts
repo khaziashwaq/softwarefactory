@@ -5,7 +5,7 @@ import { stringify } from "yaml";
 import type { TargetConfig } from "./config.js";
 import { buildGraph, buildReadinessGraph } from "./graph.js";
 import { writeLedger } from "./ledger.js";
-import { createCopilotRunner } from "./llm/copilot.js";
+import { createRunner } from "./llm/runner.js";
 import type { PublishApprovalRequest } from "./nodes/delivery.js";
 import type { AuthorizeRequest } from "./nodes/planning.js";
 import { createRealPorts, profilesDir, promptsDir, runsDir, workRoot } from "./realPorts.js";
@@ -39,7 +39,8 @@ Options:
   --skip-readiness       skip the readiness check
   --profile <name>       profile under profiles/ (single repo only; default: repo folder name)
   --max-rounds <n>       fix attempts shared by checks, reviews and E2E across all repos (default 3)
-  --model <id>           Copilot model
+  --provider copilot|claude  agent provider (default: copilot)
+  --model <id>           model for the selected provider
   --publish | --no-publish   push and open draft PRs without asking / never (default: ask)
   --skip-e2e             skip the Playwright stage
   --no-atlassian         do not read linked Confluence/Jira content (stops if the ticket needs it)
@@ -57,6 +58,7 @@ const OPTIONS = {
   issue: { type: "string" },
   "max-rounds": { type: "string", default: "3" },
   model: { type: "string" },
+  provider: { type: "string", default: "copilot" },
   publish: { type: "boolean" },
   "no-publish": { type: "boolean" },
   "skip-e2e": { type: "boolean" },
@@ -67,6 +69,11 @@ const OPTIONS = {
 } as const;
 
 type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS }>>["values"];
+
+function providerOf(values: Values) {
+  if (values.provider !== "copilot" && values.provider !== "claude") throw new Error("--provider must be copilot or claude");
+  return values.provider;
+}
 
 async function confirm(question: string): Promise<boolean> {
   if (!process.stdin.isTTY) {
@@ -141,7 +148,7 @@ async function run(values: Values) {
 
   const runId = `${targets.map((target) => target.name).join("+")}-${new Date().toISOString().replace(/[:.]/g, "-")}`;
   const startedAt = new Date().toISOString();
-  const runner = createCopilotRunner(promptsDir, {
+  const runner = await createRunner(providerOf(values), promptsDir, {
     model: values.model,
     atlassianUrl: process.env.ATLASSIAN_MCP_URL,
     rememberAtlassian: values["remember-atlassian"],
@@ -184,7 +191,7 @@ async function check(values: Values) {
   const targets: TargetConfig[] = resolved.map((entry) => entry.target);
   const ticket = await resolveTicket(ticketSource(values), targets[0].repoPath);
   const runId = `check-${new Date().toISOString().replace(/[:.]/g, "-")}`;
-  const runner = createCopilotRunner(promptsDir, {
+  const runner = await createRunner(providerOf(values), promptsDir, {
     model: values.model,
     atlassianUrl: process.env.ATLASSIAN_MCP_URL,
     rememberAtlassian: values["remember-atlassian"],

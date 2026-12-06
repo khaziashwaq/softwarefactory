@@ -2,72 +2,12 @@ import { CopilotClient } from "@microsoft/copilot-sdk";
 import type { PermissionHandler } from "@microsoft/copilot-sdk";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { z } from "zod";
-import type { Severity, TargetConfig } from "../config.js";
-import type { AgentRequest, AssessRequest, ContextRequest, ContextResult, E2eRequest, ReviewRequest } from "../ports.js";
-import type { E2eReport, Finding, Spec, TicketAssessment } from "../state.js";
+import type { Severity } from "../config.js";
+import type { RunnerOptions, WorkflowRunner } from "./runner.js";
+export type { RunnerOptions, WorkflowRunner as CopilotRunner } from "./runner.js";
 import { ATLASSIAN_SERVER, DEFAULT_ATLASSIAN_URL, ensureSignedIn } from "./atlassian.js";
 import { atlassianReadOnly, browserOnly, readOnly, workspaceOnly } from "./permissions.js";
-
-const specSchema = z.object({
-  summary: z.string(),
-  workspaces: z.array(z.string()),
-  acceptanceCriteria: z.array(z.string()),
-  testPlan: z.array(z.string()),
-  needsE2E: z.boolean(),
-  e2eScenarios: z.array(z.string()),
-  repoPlans: z.array(
-    z.object({
-      repo: z.string(),
-      summary: z.string(),
-      plannedFiles: z.array(z.string()),
-      testPlan: z.array(z.string()),
-    }),
-  ),
-  contract: z.string(),
-});
-
-const findingsSchema = z.object({
-  findings: z.array(
-    z.object({
-      repo: z.string(),
-      severity: z.enum(["high", "medium", "low"]),
-      file: z.string().optional(),
-      title: z.string(),
-      detail: z.string(),
-    }),
-  ),
-});
-
-const e2eSchema = z.object({
-  passed: z.boolean(),
-  summary: z.string(),
-  scenarios: z.array(z.object({ name: z.string(), passed: z.boolean(), notes: z.string() })),
-  screenshots: z.array(z.string()),
-  suspectedRepos: z.array(z.string()),
-});
-
-const assessmentSchema = z.object({
-  verdict: z.enum(["ready", "needs_clarification"]),
-  hasAcceptanceCriteria: z.boolean(),
-  scope: z.enum(["small", "medium", "large", "unclear"]),
-  blockingQuestions: z.array(z.string()),
-  warnings: z.array(z.string()),
-  summary: z.string(),
-});
-
-const contextSchema = z.object({
-  documents: z.array(
-    z.object({
-      requestedUrl: z.string().optional(),
-      url: z.string(),
-      title: z.string(),
-      kind: z.enum(["confluence", "jira", "other"]),
-      content: z.string(),
-    }),
-  ),
-  unreadable: z.array(z.object({ url: z.string(), reason: z.string() })),
-});
+import { assessmentSchema, contextSchema, e2eSchema, findingsSchema, specSchema } from "./schemas.js";
 
 const TIMEOUT_MS = 30 * 60 * 1000;
 const SIGN_IN_TIMEOUT_MS = 5 * 60 * 1000;
@@ -75,16 +15,6 @@ const PLAYWRIGHT_SERVER = "playwright";
 // Same pin the repos already use in .mcp.json; override to try a newer Playwright MCP.
 const PLAYWRIGHT_PACKAGE = process.env.AGENT_PLAYWRIGHT_MCP ?? "@playwright/mcp@0.0.86";
 const BROWSER = process.env.AGENT_E2E_BROWSER ?? "chrome";
-
-export interface CopilotRunner {
-  gatherContext(request: ContextRequest): Promise<ContextResult>;
-  assessTicket(request: AssessRequest, repos: TargetConfig[]): Promise<TicketAssessment>;
-  proposeSpec(ticket: string, guidance: string, repos: TargetConfig[]): Promise<Spec>;
-  runCoder(request: AgentRequest): Promise<void>;
-  review(request: ReviewRequest): Promise<Finding[]>;
-  runE2e(request: E2eRequest, artifactsDir: string): Promise<E2eReport>;
-  close(): Promise<void>;
-}
 
 const bullets = (items: string[]) => items.map((item) => `- ${item}`).join("\n");
 
@@ -96,15 +26,7 @@ function playwrightServer(artifactsDir: string) {
     : { command: "npx", args, workingDirectory: artifactsDir, tools: ["*"] };
 }
 
-export interface RunnerOptions {
-  model?: string;
-  atlassianUrl?: string;
-  // Keep the Atlassian token in the OS keychain so later runs need no browser sign-in.
-  rememberAtlassian?: boolean;
-  onSignIn?: (url: string) => void;
-}
-
-export function createCopilotRunner(promptsDir: string, options: RunnerOptions = {}): CopilotRunner {
+export function createCopilotRunner(promptsDir: string, options: RunnerOptions = {}): WorkflowRunner {
   const { model } = options;
   const client = new CopilotClient({ mode: "coding-agent" });
   let started: Promise<void> | undefined;

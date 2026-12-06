@@ -5,6 +5,12 @@ runs the repo's own checks, has three reviewers critique it, fixes what they fin
 result in a real browser with Playwright, and opens a **draft PR** for a human to review.
 Built on LangGraph (control flow) and the Copilot SDK (`@microsoft/copilot-sdk`, model work).
 
+The [local dashboard](../README.md) adds a TypeScript UI and Python FastAPI backend for live
+monitoring and browser-based human approvals. It supports Copilot and Claude Code through the
+Claude Agent SDK. CLI commands also accept `--provider copilot|claude` (default: `copilot`);
+Claude requires `ANTHROPIC_API_KEY` and has separate API billing. See the dashboard documentation
+for provider-specific Atlassian authentication and restart limitations.
+
 ## Flow
 
 ```

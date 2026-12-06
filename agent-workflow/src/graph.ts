@@ -20,6 +20,8 @@ import { createAuthorizeNode, createIntakeNode, createSpecNode, routeAfterAuthor
 import { createReadinessNode, routeAfterReadiness } from "./nodes/readiness.js";
 import { createReviewNode, createTriageNode, REVIEWERS } from "./nodes/review.js";
 import { timed } from "./nodes/timed.js";
+import type { StageObserver, StateUpdate } from "./nodes/timed.js";
+import type { WorkflowStateType } from "./state.js";
 import { createPrepareNode } from "./nodes/workspace.js";
 
 const reviewNode = (role: (typeof REVIEWERS)[number]) => `review_${role}`;
@@ -38,26 +40,27 @@ export function buildReadinessGraph(ports: Ports) {
     .compile();
 }
 
-export function buildGraph(ports: Ports, checkpointer: BaseCheckpointSaver = new MemorySaver()) {
+export function buildGraph(ports: Ports, checkpointer: BaseCheckpointSaver = new MemorySaver(), onStage?: StageObserver) {
+  const observe = (stage: string, node: (state: WorkflowStateType) => Promise<StateUpdate>) => timed(stage, node, onStage);
   return new StateGraph(WorkflowState)
-    .addNode("intake", timed("intake", createIntakeNode(ports)))
-    .addNode("gather_context", timed("gather_context", createContextNode(ports)))
-    .addNode("check_readiness", timed("readiness", createReadinessNode(ports)))
-    .addNode("write_spec", timed("write_spec", createSpecNode(ports)))
-    .addNode("authorize", timed("authorize", createAuthorizeNode(ports)))
-    .addNode("prepare", timed("prepare", createPrepareNode(ports)))
-    .addNode("code", timed("code", createCodeNode(ports)))
-    .addNode("checks", timed("checks", createChecksNode(ports)))
-    .addNode(reviewNode("security"), timed("review_security", createReviewNode(ports, "security")))
-    .addNode(reviewNode("quality"), timed("review_quality", createReviewNode(ports, "quality")))
-    .addNode(reviewNode("frontend"), timed("review_frontend", createReviewNode(ports, "frontend")))
-    .addNode("triage", timed("triage", createTriageNode(ports)))
-    .addNode("run_e2e", timed("run_e2e", createE2eNode(ports)))
-    .addNode("commit", timed("commit", createCommitNode(ports)))
-    .addNode("publish_gate", timed("publish_gate", createPublishGateNode()))
-    .addNode("publish", timed("publish", createPublishNode(ports)))
-    .addNode("finish", timed("finish", finishNode))
-    .addNode("handoff", timed("handoff", handoffNode))
+    .addNode("intake", observe("intake", createIntakeNode(ports)))
+    .addNode("gather_context", observe("gather_context", createContextNode(ports)))
+    .addNode("check_readiness", observe("readiness", createReadinessNode(ports)))
+    .addNode("write_spec", observe("write_spec", createSpecNode(ports)))
+    .addNode("authorize", observe("authorize", createAuthorizeNode(ports)))
+    .addNode("prepare", observe("prepare", createPrepareNode(ports)))
+    .addNode("code", observe("code", createCodeNode(ports)))
+    .addNode("checks", observe("checks", createChecksNode(ports)))
+    .addNode(reviewNode("security"), observe("review_security", createReviewNode(ports, "security")))
+    .addNode(reviewNode("quality"), observe("review_quality", createReviewNode(ports, "quality")))
+    .addNode(reviewNode("frontend"), observe("review_frontend", createReviewNode(ports, "frontend")))
+    .addNode("triage", observe("triage", createTriageNode(ports)))
+    .addNode("run_e2e", observe("run_e2e", createE2eNode(ports)))
+    .addNode("commit", observe("commit", createCommitNode(ports)))
+    .addNode("publish_gate", observe("publish_gate", createPublishGateNode()))
+    .addNode("publish", observe("publish", createPublishNode(ports)))
+    .addNode("finish", observe("finish", finishNode))
+    .addNode("handoff", observe("handoff", handoffNode))
     .addEdge(START, "intake")
     .addEdge("intake", "gather_context")
     .addConditionalEdges("gather_context", routeAfterContext, { end: END, write_spec: "check_readiness" })

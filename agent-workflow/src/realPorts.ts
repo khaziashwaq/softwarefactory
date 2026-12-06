@@ -2,7 +2,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TargetConfig } from "./config.js";
-import type { CopilotRunner } from "./llm/copilot.js";
+import type { WorkflowRunner } from "./llm/runner.js";
 import { targetOf } from "./ports.js";
 import type { Ports } from "./ports.js";
 import { resolveNodeEnv } from "./tools/nodeEnv.js";
@@ -26,7 +26,7 @@ export interface RunContext {
   runId: string;
 }
 
-export function createRealPorts(repos: TargetConfig[], runner: CopilotRunner, context: RunContext): Ports {
+export function createRealPorts(repos: TargetConfig[], runner: WorkflowRunner, context: RunContext): Ports {
   // Each repo's working copy was branched from its own base ref, so the ref is tracked by path.
   const baseRefs = new Map<string, string>();
   const baseRefOf = async (repo: string, repoPath: string) => {
